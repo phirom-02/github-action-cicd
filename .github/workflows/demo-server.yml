@@ -1,0 +1,327 @@
+name: "demo-server · CI / Release"
+
+# Direct (non-reusable) CI + release pipeline for app/demo-server (Gradle / Spring Boot).
+#
+#   pull_request -> build + test + docker build (no push, no release)
+#   push to main -> build + test + push CI image -> close version -> promote image
+#   manual run   -> same as push, with overridable release options
+#
+# Every stage calls the Gradle actions directly - there is no build-tool
+# detection or routing. Tweak behaviour in the `env:` block below.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/demo-server/**"
+      - ".github/workflows/demo-server.yml"
+      - ".github/actions/gradle/**"
+      - ".github/actions/docker-build/**"
+      - ".github/actions/docker-promote/**"
+      - ".github/actions/release/**"
+      - ".github/actions/post-process/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/demo-server/**"
+      - ".github/workflows/demo-server.yml"
+      - ".github/actions/gradle/**"
+      - ".github/actions/docker-build/**"
+      - ".github/actions/docker-promote/**"
+      - ".github/actions/release/**"
+      - ".github/actions/post-process/**"
+  workflow_dispatch:
+    inputs:
+      release-mode:
+        description: "Release mode (in-place | git-flow | none)"
+        type: choice
+        default: "in-place"
+        options: [in-place, git-flow, none]
+      release-version:
+        description: "Explicit release version (empty = current version without -SNAPSHOT)"
+        type: string
+        default: ""
+      next-snapshot-version:
+        description: "Explicit next snapshot version (empty = patch + 1)"
+        type: string
+        default: ""
+      skip-tests:
+        description: "Skip unit tests during the build stage"
+        type: boolean
+        default: false
+      skip-promote:
+        description: "Skip the docker promote stage"
+        type: boolean
+        default: false
+
+env:
+  APP_NAME: "demo-server"
+  WORKING_DIRECTORY: "app/demo-server"
+  JAVA_VERSION: "21"
+  REGISTRY: "ghcr.io"
+  IMAGE_NAME: ""                 # empty = <repository-owner>/demo-server (lowercased)
+  DOCKERFILE: "Dockerfile"       # relative to WORKING_DIRECTORY
+  TAG_PREFIX: "demo-server/v"    # git tags look like demo-server/v1.2.0
+  RELEASE_MODE: "in-place"       # default for push runs: in-place | git-flow | none
+  RELEASE_BRANCH: "main"         # git-flow only
+  DEVELOP_BRANCH: "develop"      # git-flow only
+  SKIP_TESTS: "false"
+  SKIP_PROMOTE: "false"
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Resolve pipeline config, provision the JDK and resolve version + image tag
+  # ---------------------------------------------------------------------------
+  initialization:
+    name: Initialization
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-id: ${{ steps.version.outputs.artifact-id }}
+      group-id: ${{ steps.version.outputs.group-id }}
+      image-tag: ${{ steps.version.outputs.image-tag }}
+      image-name: ${{ steps.config.outputs.image-name }}
+      release-mode: ${{ steps.config.outputs.release-mode }}
+      skip-tests: ${{ steps.config.outputs.skip-tests }}
+      skip-promote: ${{ steps.config.outputs.skip-promote }}
+      push-image: ${{ steps.config.outputs.push-image }}
+    steps:
+      - name: Resolve pipeline config
+        id: config
+        shell: bash
+        env:
+          INPUT_RELEASE_MODE: ${{ inputs.release-mode }}
+          INPUT_SKIP_TESTS: ${{ inputs.skip-tests }}
+          INPUT_SKIP_PROMOTE: ${{ inputs.skip-promote }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_MODE_VAL="${INPUT_RELEASE_MODE:-${RELEASE_MODE}}"
+          SKIP_TESTS_VAL="${INPUT_SKIP_TESTS:-${SKIP_TESTS}}"
+          SKIP_PROMOTE_VAL="${INPUT_SKIP_PROMOTE:-${SKIP_PROMOTE}}"
+          PUSH_IMAGE="true"
+
+          # Pull requests only verify: no registry push, no release.
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            RELEASE_MODE_VAL="none"
+            PUSH_IMAGE="false"
+          fi
+
+          case "${RELEASE_MODE_VAL}" in
+            git-flow|in-place|none) ;;
+            *) echo "::error::Invalid release-mode '${RELEASE_MODE_VAL}'. Use git-flow, in-place or none."; exit 1 ;;
+          esac
+
+          # Registry image names must be lowercase.
+          IMAGE_NAME_VAL="${IMAGE_NAME:-${GITHUB_REPOSITORY_OWNER}/${APP_NAME}}"
+          IMAGE_NAME_VAL="$(echo "${IMAGE_NAME_VAL}" | tr '[:upper:]' '[:lower:]')"
+
+          {
+            echo "release-mode=${RELEASE_MODE_VAL}"
+            echo "skip-tests=${SKIP_TESTS_VAL}"
+            echo "skip-promote=${SKIP_PROMOTE_VAL}"
+            echo "push-image=${PUSH_IMAGE}"
+            echo "image-name=${IMAGE_NAME_VAL}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### :gear: ${APP_NAME} pipeline config"
+            echo "| key | value |"
+            echo "| --- | --- |"
+            echo "| event | \`${EVENT_NAME}\` |"
+            echo "| release-mode | \`${RELEASE_MODE_VAL}\` |"
+            echo "| image | \`${REGISTRY}/${IMAGE_NAME_VAL}\` |"
+            echo "| push image | \`${PUSH_IMAGE}\` |"
+            echo "| skip tests | \`${SKIP_TESTS_VAL}\` |"
+            echo "| skip promote | \`${SKIP_PROMOTE_VAL}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup JDK
+        uses: ./.github/actions/gradle/setup
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Resolve version
+        id: version
+        uses: ./.github/actions/gradle/version
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+  # ---------------------------------------------------------------------------
+  # Build, test and push the CI image (<version>-<short-sha>)
+  # ---------------------------------------------------------------------------
+  docker-build:
+    name: Build & Docker
+    needs: [initialization]
+    runs-on: ubuntu-latest
+    outputs:
+      image-ref: ${{ steps.docker.outputs.image-ref }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup JDK
+        uses: ./.github/actions/gradle/setup
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Build & test
+        uses: ./.github/actions/gradle/build
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          skip-tests: ${{ needs.initialization.outputs.skip-tests }}
+          artifact-name: ${{ env.APP_NAME }}-test-results
+
+      - name: Docker build & push
+        id: docker
+        uses: ./.github/actions/docker-build
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          dockerfile: ${{ env.DOCKERFILE }}
+          registry: ${{ env.REGISTRY }}
+          image-name: ${{ needs.initialization.outputs.image-name }}
+          image-tag: ${{ needs.initialization.outputs.image-tag }}
+          registry-username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          registry-password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+          push: ${{ needs.initialization.outputs.push-image }}
+
+  # ---------------------------------------------------------------------------
+  # Close the version (in-place release commits, or git-flow release finish)
+  # ---------------------------------------------------------------------------
+  release:
+    name: Close Version / Release
+    needs: [initialization, docker-build]
+    if: ${{ needs.initialization.outputs.release-mode != 'none' }}
+    runs-on: ubuntu-latest
+    # Shared with the other app pipelines so releases never race on the same branch.
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      released-version: ${{ steps.plan.outputs.released-version }}
+      tag-name: ${{ steps.plan.outputs.tag-name }}
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_GIT_TOKEN || secrets.GITHUB_TOKEN }}
+          # in-place: tip of the running branch; git-flow: release is cut from develop
+          ref: ${{ needs.initialization.outputs.release-mode == 'git-flow' && env.DEVELOP_BRANCH || github.ref_name }}
+
+      - name: Setup JDK
+        uses: ./.github/actions/gradle/setup
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Read current version
+        id: current
+        uses: ./.github/actions/gradle/version
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Prepare release
+        id: plan
+        uses: ./.github/actions/release/prepare
+        with:
+          release-mode: ${{ needs.initialization.outputs.release-mode }}
+          current-version: ${{ steps.current.outputs.version }}
+          release-version: ${{ inputs.release-version }}
+          next-snapshot-version: ${{ inputs.next-snapshot-version }}
+          tag-prefix: ${{ env.TAG_PREFIX }}
+          release-branch-prefix: release/${{ env.APP_NAME }}/
+
+      - name: Stamp release version
+        uses: ./.github/actions/gradle/version-bump
+        with:
+          version: ${{ steps.plan.outputs.released-version }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Commit release version
+        uses: ./.github/actions/release/commit-release
+        with:
+          release-mode: ${{ needs.initialization.outputs.release-mode }}
+          app-name: ${{ env.APP_NAME }}
+          released-version: ${{ steps.plan.outputs.released-version }}
+          tag-name: ${{ steps.plan.outputs.tag-name }}
+          release-branch-name: ${{ steps.plan.outputs.release-branch-name }}
+          release-branch: ${{ env.RELEASE_BRANCH }}
+          develop-branch: ${{ env.DEVELOP_BRANCH }}
+
+      - name: Stamp next snapshot version
+        uses: ./.github/actions/gradle/version-bump
+        with:
+          version: ${{ steps.plan.outputs.next-version }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Commit snapshot & push
+        uses: ./.github/actions/release/commit-snapshot
+        with:
+          release-mode: ${{ needs.initialization.outputs.release-mode }}
+          app-name: ${{ env.APP_NAME }}
+          released-version: ${{ steps.plan.outputs.released-version }}
+          next-version: ${{ steps.plan.outputs.next-version }}
+          tag-name: ${{ steps.plan.outputs.tag-name }}
+          release-branch-name: ${{ steps.plan.outputs.release-branch-name }}
+          develop-branch: ${{ env.DEVELOP_BRANCH }}
+
+  # ---------------------------------------------------------------------------
+  # Promote the CI image to <released-version> + latest
+  # ---------------------------------------------------------------------------
+  docker-promote:
+    name: Docker Promote
+    needs: [initialization, docker-build, release]
+    if: ${{ needs.initialization.outputs.skip-promote != 'true' && needs.initialization.outputs.release-mode != 'none' }}
+    runs-on: ubuntu-latest
+    outputs:
+      promote-refs: ${{ steps.promote.outputs.promote-refs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Docker promote
+        id: promote
+        uses: ./.github/actions/docker-promote
+        with:
+          registry: ${{ env.REGISTRY }}
+          image-name: ${{ needs.initialization.outputs.image-name }}
+          source-tag: ${{ needs.initialization.outputs.image-tag }}
+          release-version: ${{ needs.release.outputs.released-version }}
+          registry-username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          registry-password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------------------
+  # Always-run summary / notification
+  # ---------------------------------------------------------------------------
+  post:
+    name: Post
+    needs: [initialization, docker-build, release, docker-promote]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Post process
+        uses: ./.github/actions/post-process
+        with:
+          app-name: ${{ env.APP_NAME }}
+          status: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          version: ${{ needs.release.outputs.released-version || needs.initialization.outputs.version }}
+          image-ref: ${{ needs.docker-build.outputs.image-ref }}
+          notify-webhook: ${{ secrets.NOTIFY_WEBHOOK }}

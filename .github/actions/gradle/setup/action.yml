@@ -1,0 +1,44 @@
+name: "Gradle: Setup JDK"
+description: >
+  Provisions a Java runtime (with Gradle dependency caching) for a Gradle
+  project and makes the wrapper executable. The repository must already be
+  checked out before this runs.
+
+inputs:
+  java-version:
+    description: "JDK version to install."
+    required: false
+    default: "21"
+  working-directory:
+    description: "Directory that contains the Gradle build."
+    required: false
+    default: "."
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up JDK
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+        cache: gradle
+        cache-dependency-path: |
+          ${{ inputs.working-directory }}/*.gradle*
+          ${{ inputs.working-directory }}/**/gradle-wrapper.properties
+
+    - name: Make Gradle wrapper executable
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        if [ -f ./gradlew ]; then
+          chmod +x ./gradlew
+        fi
+
+    - name: Check tooling
+      shell: bash
+      run: |
+        echo "===== Tooling (gradle) ====="
+        java -version
+        git --version
+        date

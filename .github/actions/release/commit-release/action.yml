@@ -1,0 +1,77 @@
+name: "Release: Commit Release Version"
+description: >
+  Second stage of closing a version. Runs after the release version has been
+  stamped into the manifest by a tool-specific version-bump action.
+
+    in-place : commits "release ... X" on the current branch and tags it (push happens later).
+    git-flow : commits on the release branch, merges it into release-branch and
+               tags + pushes, then merges it back into develop-branch.
+
+  The caller then stamps the next snapshot version and finishes with
+  release/commit-snapshot.
+
+inputs:
+  release-mode:
+    description: "git-flow | in-place"
+    required: true
+  app-name:
+    description: "Component name used in commit messages."
+    required: true
+  released-version:
+    required: true
+  tag-name:
+    required: true
+  release-branch-name:
+    description: "git-flow only: temporary release branch (from release/prepare)."
+    required: false
+    default: ""
+  release-branch:
+    description: "git-flow only: branch that receives the released version."
+    required: false
+    default: "main"
+  develop-branch:
+    description: "git-flow only: branch that receives the next snapshot."
+    required: false
+    default: "develop"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Commit release version and tag (in-place)
+      if: ${{ inputs.release-mode == 'in-place' }}
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        RELEASE_VERSION: ${{ inputs.released-version }}
+        TAG_NAME: ${{ inputs.tag-name }}
+      run: |
+        set -euo pipefail
+        # [skip ci] stops the bot commits from re-triggering push pipelines
+        git commit -am "release(${APP_NAME}): version ${RELEASE_VERSION} [skip ci]" || true
+        git tag -a "${TAG_NAME}" -m "Release ${APP_NAME} ${RELEASE_VERSION}"
+
+    - name: Merge into release branch, tag, merge back (git-flow)
+      if: ${{ inputs.release-mode == 'git-flow' }}
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        RELEASE_VERSION: ${{ inputs.released-version }}
+        TAG_NAME: ${{ inputs.tag-name }}
+        RELEASE_BRANCH_NAME: ${{ inputs.release-branch-name }}
+        RELEASE_BRANCH: ${{ inputs.release-branch }}
+        DEVELOP_BRANCH: ${{ inputs.develop-branch }}
+      run: |
+        set -euo pipefail
+
+        git commit -am "release(${APP_NAME}): set version ${RELEASE_VERSION} [skip ci]" || true
+        git push -u origin "${RELEASE_BRANCH_NAME}"
+
+        git checkout -B "${RELEASE_BRANCH}" "origin/${RELEASE_BRANCH}"
+        git merge --no-ff "${RELEASE_BRANCH_NAME}" \
+          -m "merge: release ${APP_NAME} ${RELEASE_VERSION} into ${RELEASE_BRANCH} [skip ci]"
+        git tag -a "${TAG_NAME}" -m "Release ${APP_NAME} ${RELEASE_VERSION}"
+        git push --atomic origin "${RELEASE_BRANCH}" "refs/tags/${TAG_NAME}"
+
+        git checkout -B "${DEVELOP_BRANCH}" "origin/${DEVELOP_BRANCH}"
+        git merge --no-ff "${RELEASE_BRANCH_NAME}" \
+          -m "merge: release ${APP_NAME} ${RELEASE_VERSION} back into ${DEVELOP_BRANCH} [skip ci]"

@@ -1,0 +1,52 @@
+name: "Post Process"
+description: >
+  Always-run post stage that publishes a summary and optionally sends a webhook
+  notification, regardless of success/failure.
+
+inputs:
+  app-name:
+    required: false
+    default: ""
+  status:
+    required: true
+  version:
+    required: false
+    default: ""
+  image-ref:
+    required: false
+    default: ""
+  notify-webhook:
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Write run summary
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        STATUS: ${{ inputs.status }}
+        VERSION: ${{ inputs.version }}
+        IMAGE_REF: ${{ inputs.image-ref }}
+      run: |
+        {
+          echo "### :checkered_flag: ${APP_NAME} pipeline result: ${STATUS}"
+          echo "- version: \`${VERSION}\`"
+          echo "- image: \`${IMAGE_REF}\`"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Send notification
+      if: ${{ inputs.notify-webhook != '' }}
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        STATUS: ${{ inputs.status }}
+        VERSION: ${{ inputs.version }}
+        IMAGE_REF: ${{ inputs.image-ref }}
+        WEBHOOK: ${{ inputs.notify-webhook }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        PAYLOAD=$(jq -n --arg text "[${APP_NAME}] pipeline ${STATUS} - version ${VERSION} - image ${IMAGE_REF} - ${RUN_URL}" '{text: $text}')
+        curl -sS -X POST -H 'Content-Type: application/json' -d "${PAYLOAD}" "${WEBHOOK}"

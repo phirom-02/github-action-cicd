@@ -1,0 +1,131 @@
+name: "Release: Prepare"
+description: >
+  First stage of closing a version. Validates the release mode, configures the
+  git identity, computes the release / next-snapshot versions and the tag name,
+  and - for git-flow - cuts the release branch from the currently checked-out
+  develop branch. The caller then stamps the release version with its
+  tool-specific version-bump action and continues with release/commit-release.
+
+  Expects a full-history checkout (fetch-depth: 0) made with a token that can push.
+
+inputs:
+  release-mode:
+    description: "git-flow | in-place"
+    required: true
+  current-version:
+    description: "Version currently in the manifest (e.g. 1.2.0-SNAPSHOT)."
+    required: true
+  release-version:
+    description: "Explicit release version. Empty strips -SNAPSHOT from current-version."
+    required: false
+    default: ""
+  next-snapshot-version:
+    description: "Explicit next snapshot version. Empty increments the patch."
+    required: false
+    default: ""
+  tag-prefix:
+    description: "Prefix of the git tag, e.g. 'v' or 'demo-server/v'."
+    required: false
+    default: "v"
+  release-branch-prefix:
+    description: "git-flow only: prefix of the temporary release branch."
+    required: false
+    default: "release/"
+  git-user-name:
+    required: false
+    default: "github-actions[bot]"
+  git-user-email:
+    required: false
+    default: "41898282+github-actions[bot]@users.noreply.github.com"
+
+outputs:
+  released-version:
+    value: ${{ steps.compute.outputs.released-version }}
+  next-version:
+    value: ${{ steps.compute.outputs.next-version }}
+  tag-name:
+    value: ${{ steps.compute.outputs.tag-name }}
+  release-branch-name:
+    description: "git-flow only: name of the temporary release branch."
+    value: ${{ steps.compute.outputs.release-branch-name }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        RELEASE_MODE: ${{ inputs.release-mode }}
+      run: |
+        set -euo pipefail
+        case "${RELEASE_MODE}" in
+          git-flow|in-place) ;;
+          *) echo "::error::Invalid release-mode '${RELEASE_MODE}'. Use git-flow or in-place."; exit 1 ;;
+        esac
+        if [ "${GITHUB_REF_TYPE}" != "branch" ]; then
+          echo "::error::Releases must run on a branch, but this run is on ${GITHUB_REF_TYPE} '${GITHUB_REF_NAME}'."
+          exit 1
+        fi
+
+    - name: Configure git identity
+      shell: bash
+      env:
+        GIT_USER_NAME: ${{ inputs.git-user-name }}
+        GIT_USER_EMAIL: ${{ inputs.git-user-email }}
+      run: |
+        git config user.name "${GIT_USER_NAME}"
+        git config user.email "${GIT_USER_EMAIL}"
+
+    - name: Compute version numbers
+      id: compute
+      shell: bash
+      env:
+        CURRENT_VERSION: ${{ inputs.current-version }}
+        RELEASE_VERSION: ${{ inputs.release-version }}
+        NEXT_VERSION: ${{ inputs.next-snapshot-version }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+        RELEASE_BRANCH_PREFIX: ${{ inputs.release-branch-prefix }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${RELEASE_VERSION}" ]; then
+          RELEASE_VERSION="${CURRENT_VERSION%-SNAPSHOT}"
+        fi
+        if ! [[ "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+          echo "::error::Release version '${RELEASE_VERSION}' is not MAJOR.MINOR.PATCH."
+          exit 1
+        fi
+        TAG_NAME="${TAG_PREFIX}${RELEASE_VERSION}"
+
+        if [ -z "${NEXT_VERSION}" ]; then
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${RELEASE_VERSION}"
+          PATCH="${PATCH%%[!0-9]*}"   # drop any pre-release/build suffix
+          NEXT_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))-SNAPSHOT"
+        fi
+
+        git fetch --tags --force origin
+        if git rev-parse -q --verify "refs/tags/${TAG_NAME}" > /dev/null; then
+          echo "::error::Tag ${TAG_NAME} already exists. Was ${RELEASE_VERSION} already released?"
+          exit 1
+        fi
+
+        echo "Releasing ${RELEASE_VERSION} (tag ${TAG_NAME}), next snapshot ${NEXT_VERSION}"
+        {
+          echo "released-version=${RELEASE_VERSION}"
+          echo "tag-name=${TAG_NAME}"
+          echo "next-version=${NEXT_VERSION}"
+          echo "release-branch-name=${RELEASE_BRANCH_PREFIX}${RELEASE_VERSION}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Cut release branch (git-flow)
+      if: ${{ inputs.release-mode == 'git-flow' }}
+      shell: bash
+      env:
+        RELEASE_BRANCH_NAME: ${{ steps.compute.outputs.release-branch-name }}
+      run: |
+        set -euo pipefail
+        if git show-ref --verify --quiet "refs/remotes/origin/${RELEASE_BRANCH_NAME}"; then
+          git checkout -B "${RELEASE_BRANCH_NAME}" "origin/${RELEASE_BRANCH_NAME}"
+        else
+          git checkout -B "${RELEASE_BRANCH_NAME}" HEAD
+        fi

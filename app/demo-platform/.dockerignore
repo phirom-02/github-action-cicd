@@ -1,0 +1,4 @@
+# Only the pre-built bundle and the nginx config are needed in the Docker build context.
+*
+!dist/
+!nginx.conf

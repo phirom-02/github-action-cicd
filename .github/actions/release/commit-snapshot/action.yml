@@ -1,0 +1,75 @@
+name: "Release: Commit Next Snapshot"
+description: >
+  Final stage of closing a version. Runs after the next snapshot version has
+  been stamped into the manifest by a tool-specific version-bump action.
+
+    in-place : commits "update snapshot version Y" and pushes branch + tag in one atomic push.
+    git-flow : commits the snapshot on develop-branch, pushes it and deletes the
+               temporary release branch.
+
+inputs:
+  release-mode:
+    description: "git-flow | in-place"
+    required: true
+  app-name:
+    description: "Component name used in commit messages."
+    required: true
+  released-version:
+    required: true
+  next-version:
+    required: true
+  tag-name:
+    required: true
+  release-branch-name:
+    description: "git-flow only: temporary release branch (from release/prepare)."
+    required: false
+    default: ""
+  develop-branch:
+    description: "git-flow only: branch that receives the next snapshot."
+    required: false
+    default: "develop"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Commit snapshot and push (in-place)
+      if: ${{ inputs.release-mode == 'in-place' }}
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        NEXT_VERSION: ${{ inputs.next-version }}
+        TAG_NAME: ${{ inputs.tag-name }}
+      run: |
+        set -euo pipefail
+        git commit -am "chore(${APP_NAME}): update snapshot version to ${NEXT_VERSION} [skip ci]" || true
+        # one atomic push: either branch + tag all land, or nothing does
+        git push --atomic origin "HEAD:refs/heads/${GITHUB_REF_NAME}" "refs/tags/${TAG_NAME}"
+
+    - name: Commit snapshot, push develop, clean up (git-flow)
+      if: ${{ inputs.release-mode == 'git-flow' }}
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        NEXT_VERSION: ${{ inputs.next-version }}
+        RELEASE_BRANCH_NAME: ${{ inputs.release-branch-name }}
+        DEVELOP_BRANCH: ${{ inputs.develop-branch }}
+      run: |
+        set -euo pipefail
+        git commit -am "chore(${APP_NAME}): bump ${DEVELOP_BRANCH} to ${NEXT_VERSION} [skip ci]" || true
+        git push origin "${DEVELOP_BRANCH}"
+        git push origin --delete "${RELEASE_BRANCH_NAME}" || true
+
+    - name: Write summary
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        RELEASE_MODE: ${{ inputs.release-mode }}
+        RELEASE_VERSION: ${{ inputs.released-version }}
+        NEXT_VERSION: ${{ inputs.next-version }}
+        TAG_NAME: ${{ inputs.tag-name }}
+      run: |
+        {
+          echo "### :label: Release ${APP_NAME} (${RELEASE_MODE})"
+          echo "- released version: \`${RELEASE_VERSION}\` (tag \`${TAG_NAME}\`)"
+          echo "- next snapshot: \`${NEXT_VERSION}\`"
+        } >> "$GITHUB_STEP_SUMMARY"

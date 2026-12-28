@@ -1,0 +1,86 @@
+name: "Docker Build & Push"
+description: >
+  Builds a Docker image from an already-built project (the build artifacts
+  must exist in the working directory) and pushes it tagged with the CI image
+  tag. With push=false the image is only built (used for pull requests).
+
+inputs:
+  working-directory:
+    description: "Docker build context (folder containing the Dockerfile)."
+    required: false
+    default: "."
+  dockerfile:
+    description: "Dockerfile path, relative to working-directory."
+    required: false
+    default: "Dockerfile"
+  registry:
+    required: true
+  image-name:
+    description: "Image name without registry/tag, e.g. my-org/my-app (lowercase)."
+    required: true
+  image-tag:
+    required: true
+  registry-username:
+    required: false
+    default: ""
+  registry-password:
+    required: false
+    default: ""
+  push:
+    description: "Push the image to the registry."
+    required: false
+    default: "true"
+
+outputs:
+  image-ref:
+    description: "Fully qualified image reference that was built (and pushed)."
+    value: ${{ steps.build.outputs.ref }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Log in to ${{ inputs.registry }}
+      if: ${{ inputs.push == 'true' }}
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ inputs.registry }}
+        username: ${{ inputs.registry-username }}
+        password: ${{ inputs.registry-password }}
+
+    - name: Build image
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REF: ${{ inputs.registry }}/${{ inputs.image-name }}:${{ inputs.image-tag }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+      run: |
+        set -euo pipefail
+        echo "===== Docker Build ====="
+        docker build \
+          -f "${DOCKERFILE}" \
+          --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+          --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+          -t "${REF}" .
+        echo "ref=${REF}" >> "$GITHUB_OUTPUT"
+
+    - name: Push image
+      if: ${{ inputs.push == 'true' }}
+      shell: bash
+      env:
+        REF: ${{ steps.build.outputs.ref }}
+      run: |
+        set -euo pipefail
+        docker push "${REF}"
+
+    - name: Write summary
+      shell: bash
+      env:
+        REF: ${{ steps.build.outputs.ref }}
+        PUSHED: ${{ inputs.push }}
+      run: |
+        {
+          echo "### :whale: Docker Build"
+          echo "- image: \`${REF}\`"
+          echo "- pushed: \`${PUSHED}\`"
+        } >> "$GITHUB_STEP_SUMMARY"

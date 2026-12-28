@@ -1,0 +1,60 @@
+name: "npm: Build & Test"
+description: >
+  Installs dependencies, builds (if a build script exists) and tests (if a
+  test script exists) an npm project, then uploads test reports.
+
+inputs:
+  working-directory:
+    description: "Directory that contains package.json."
+    required: false
+    default: "."
+  skip-tests:
+    description: "Skip the test script."
+    required: false
+    default: "false"
+  artifact-name:
+    description: "Name of the uploaded test-report artifact."
+    required: false
+    default: "npm-test-results"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install dependencies
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        echo "===== Install dependencies (npm) ====="
+        if [ -f package-lock.json ]; then
+          npm ci
+        else
+          npm install
+        fi
+
+    - name: Build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        echo "===== Build (npm) ====="
+        npm run build --if-present
+
+    - name: Test
+      if: ${{ inputs.skip-tests != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        echo "===== Test (npm) ====="
+        npm test --if-present
+
+    - name: Publish unit test results
+      if: always()
+      uses: actions/upload-artifact@v5
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.working-directory }}/junit.xml
+          ${{ inputs.working-directory }}/test-results/**/*.xml
+        if-no-files-found: ignore
