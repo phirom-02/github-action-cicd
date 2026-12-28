@@ -28,7 +28,7 @@ inputs:
   release-branch:
     description: "git-flow only: branch that receives the released version."
     required: false
-    default: "main"
+    default: "master"
   develop-branch:
     description: "git-flow only: branch that receives the next snapshot."
     required: false

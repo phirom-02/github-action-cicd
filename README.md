@@ -9,7 +9,7 @@ Self-contained GitHub Actions CI, Docker image build/promotion, and versioned re
 
 ## Quick Start
 
-1. Push this repository to GitHub (`main` branch).
+1. Push this repository to GitHub (`master` branch).
 2. Enable **Settings → Actions → General → Workflow permissions → Read and write permissions**.
 3. Configure tokens, registry, and branch protection following the handbook below.
 4. Push a change to `app/demo-server/` or `app/demo-platform/`, or trigger either workflow manually via **Actions → Run workflow**.

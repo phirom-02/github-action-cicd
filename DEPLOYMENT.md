@@ -20,8 +20,8 @@ Follow these steps in order the first time you set up this repository on GitHub:
 1. **Push the repository to GitHub** (see [Section 3](#3-initial-repository-push)).
 2. **Enable Actions Read & Write permissions** in your repository settings (see [Section 4](#4-enable-github-actions-permissions)).
 3. **Generate tokens and add Repository Secrets** — follow **[docs/github-tokens.md](./docs/github-tokens.md)**.
-   - *Minimum setup (unprotected `main` + GHCR):* **0 secrets required** — `GITHUB_TOKEN` handles both GHCR and git pushes.
-   - *Production setup (protected `main` + private GHCR pull on servers):* create `RELEASE_GIT_TOKEN` (for CI) and a read-only `GHCR_READ_TOKEN` (for deployment hosts).
+   - *Minimum setup (unprotected `master` + GHCR):* **0 secrets required** — `GITHUB_TOKEN` handles both GHCR and git pushes.
+   - *Production setup (protected `master` + private GHCR pull on servers):* create `RELEASE_GIT_TOKEN` (for CI) and a read-only `GHCR_READ_TOKEN` (for deployment hosts).
 4. **Configure your Container Registry** — follow **[docs/github-registries.md](./docs/github-registries.md)**.
 5. **Configure Branch Protection & Release Mode** — follow **[docs/branch-protection-and-releases.md](./docs/branch-protection-and-releases.md)**.
 6. **Verify your first pipeline run** (push a change or click **Run workflow**).
@@ -63,7 +63,7 @@ This repository runs **direct, self-contained GitHub Actions workflows** (no ext
 initialization ──▶ docker-build ──▶ release ──▶ docker-promote ──▶ post (always)
 ```
 
-| Stage | Purpose | Pull Request | Push to `main` / Manual |
+| Stage | Purpose | Pull Request | Push to `master` / Manual |
 | :--- | :--- | :---: | :---: |
 | **`initialization`** | Resolves config, installs JDK/Node, reads app version, computes `<version>-<short-sha>`. | Yes | Yes |
 | **`docker-build`** | Compiles, runs unit tests, uploads test reports, builds Docker image. | Build only (`push: false`) | Build & push CI image |
@@ -75,11 +75,11 @@ initialization ──▶ docker-build ──▶ release ──▶ docker-promote
 
 ## 3. Initial Repository Push
 
-Create an empty repository on GitHub (do **not** initialize with README/license), then push your local `main` branch:
+Create an empty repository on GitHub (do **not** initialize with README/license), then push your local `master` branch:
 
 ```bash
 git remote add origin git@github.com:<ORG_OR_USER>/<REPO_NAME>.git
-git push -u origin main
+git push -u origin master
 ```
 
 If you plan to use `git-flow` instead of the default `in-place` release mode, also create `develop` (see **[docs/branch-protection-and-releases.md](./docs/branch-protection-and-releases.md#4-option-b--git-flow-mode)**):
@@ -87,7 +87,7 @@ If you plan to use `git-flow` instead of the default `in-place` release mode, al
 ```bash
 git checkout -b develop
 git push -u origin develop
-git checkout main
+git checkout master
 ```
 
 ---
@@ -115,7 +115,7 @@ For exact token creation steps and permission checklists, see **[docs/github-tok
 
 | Secret Name | Required? | Default When Omitted | Detailed Guide |
 | :--- | :--- | :--- | :--- |
-| `RELEASE_GIT_TOKEN` | Only if `main`/`develop` is protected | `secrets.GITHUB_TOKEN` | [Generate & place `RELEASE_GIT_TOKEN`](./docs/github-tokens.md#2-generating-release_git_token-for-protected-branches) |
+| `RELEASE_GIT_TOKEN` | Only if `master`/`develop` is protected | `secrets.GITHUB_TOKEN` | [Generate & place `RELEASE_GIT_TOKEN`](./docs/github-tokens.md#2-generating-release_git_token-for-protected-branches) |
 | `REGISTRY_USERNAME` | Only for non-GHCR registries (e.g., Docker Hub) | `github.actor` | [Container registry credentials](./docs/github-registries.md#4-using-docker-hub-instead-of-ghcr) |
 | `REGISTRY_PASSWORD` | Only for non-GHCR registries (e.g., Docker Hub) | `secrets.GITHUB_TOKEN` | [Container registry credentials](./docs/github-registries.md#4-using-docker-hub-instead-of-ghcr) |
 | `NOTIFY_WEBHOOK` | Optional | *(notifications disabled)* | [Configure webhook notifications](./docs/target-deployment.md#5-configuring-pipeline-notifications-notify_webhook) |
@@ -134,7 +134,7 @@ Edit the top-level `env:` block in [`.github/workflows/demo-server.yml`](./.gith
 | `DOCKERFILE` | `Dockerfile` | `Dockerfile` | Dockerfile path relative to `WORKING_DIRECTORY`. |
 | `TAG_PREFIX` | `demo-server/v` | `demo-platform/v` | Git tag prefix (`demo-server/v0.0.1`, `demo-platform/v0.0.1`). |
 | `RELEASE_MODE` | `in-place` | `in-place` | Default push release mode: `in-place`, `git-flow`, or `none`. |
-| `RELEASE_BRANCH` | `main` | `main` | `git-flow` only: branch receiving released versions. |
+| `RELEASE_BRANCH` | `master` | `master` | `git-flow` only: branch receiving released versions. |
 | `DEVELOP_BRANCH` | `develop` | `develop` | `git-flow` only: branch receiving next `-SNAPSHOT`. |
 | `SKIP_TESTS` | `false` | `false` | Set `"true"` to skip unit tests in CI. |
 | `SKIP_PROMOTE` | `false` | `false` | Set `"true"` to skip promoting CI image to `<version>` and `latest`. |

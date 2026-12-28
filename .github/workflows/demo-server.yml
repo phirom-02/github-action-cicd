@@ -3,7 +3,7 @@ name: "demo-server · CI / Release"
 # Direct (non-reusable) CI + release pipeline for app/demo-server (Gradle / Spring Boot).
 #
 #   pull_request -> build + test + docker build (no push, no release)
-#   push to main -> build + test + push CI image -> close version -> promote image
+#   push to master -> build + test + push CI image -> close version -> promote image
 #   manual run   -> same as push, with overridable release options
 #
 # Every stage calls the Gradle actions directly - there is no build-tool
@@ -11,7 +11,7 @@ name: "demo-server · CI / Release"
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/demo-server/**"
       - ".github/workflows/demo-server.yml"
@@ -21,7 +21,7 @@ on:
       - ".github/actions/release/**"
       - ".github/actions/post-process/**"
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/demo-server/**"
       - ".github/workflows/demo-server.yml"
@@ -63,7 +63,7 @@ env:
   DOCKERFILE: "Dockerfile"       # relative to WORKING_DIRECTORY
   TAG_PREFIX: "demo-server/v"    # git tags look like demo-server/v1.2.0
   RELEASE_MODE: "in-place"       # default for push runs: in-place | git-flow | none
-  RELEASE_BRANCH: "main"         # git-flow only
+  RELEASE_BRANCH: "master"       # git-flow only
   DEVELOP_BRANCH: "develop"      # git-flow only
   SKIP_TESTS: "false"
   SKIP_PROMOTE: "false"

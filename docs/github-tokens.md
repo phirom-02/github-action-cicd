@@ -12,8 +12,8 @@ You do **not** need every token below. Pick the rows matching your setup:
 
 | Token / Secret | Where It Lives | When You Need It | Token Type |
 | :--- | :--- | :--- | :--- |
-| *(built-in)* `GITHUB_TOKEN` | Automatically provided by GitHub Actions | Default for GHCR push + unprotected `main` release. **No setup required.** | Automatic ephemeral token |
-| `RELEASE_GIT_TOKEN` | GitHub **Repository Secret** | Required if `main` (or `develop`) has **Branch Protection / Rulesets** enabled so the release job can push commits & tags. | Fine-Grained PAT *(or GitHub App)* |
+| *(built-in)* `GITHUB_TOKEN` | Automatically provided by GitHub Actions | Default for GHCR push + unprotected `master` release. **No setup required.** | Automatic ephemeral token |
+| `RELEASE_GIT_TOKEN` | GitHub **Repository Secret** | Required if `master` (or `develop`) has **Branch Protection / Rulesets** enabled so the release job can push commits & tags. | Fine-Grained PAT *(or GitHub App)* |
 | `GHCR_READ_TOKEN` | Your **deployment server** or **Kubernetes Secret** | Required to `docker pull` **private** `ghcr.io` images on your production/staging server. | Classic PAT (`read:packages`) |
 | `REGISTRY_USERNAME` & `REGISTRY_PASSWORD` | GitHub **Repository Secrets** | Only needed if pushing to **Docker Hub** or another non-GHCR registry, or pushing to a GHCR org package owned by another account. | Registry PAT / Access Token |
 
@@ -111,7 +111,7 @@ Enter the **exact** uppercase name and paste the value (with no leading/trailing
 
 | Secret Name | Value to Paste | Required? |
 | :--- | :--- | :--- |
-| `RELEASE_GIT_TOKEN` | The `github_pat_...` token from [Section 2](#2-generating-release_git_token-for-protected-branches) | Only if `main`/`develop` is protected |
+| `RELEASE_GIT_TOKEN` | The `github_pat_...` token from [Section 2](#2-generating-release_git_token-for-protected-branches) | Only if `master`/`develop` is protected |
 | `REGISTRY_USERNAME` | Your Docker Hub / custom registry username *(leave unset for default GHCR)* | Only for non-GHCR registries |
 | `REGISTRY_PASSWORD` | Your Docker Hub Access Token / custom registry password *(leave unset for default GHCR)* | Only for non-GHCR registries |
 | `NOTIFY_WEBHOOK` | Incoming Webhook URL from Slack / Discord / Teams | Optional |

@@ -34,7 +34,7 @@ GHCR works **out of the box with zero custom secrets** because both workflows fa
 
 ### Step 2.2 — First Push & Viewing Your Packages
 
-1. Push a commit to `main` (or trigger **Actions → `demo-server · CI / Release` → Run workflow** with `release-mode: none`).
+1. Push a commit to `master` (or trigger **Actions → `demo-server · CI / Release` → Run workflow** with `release-mode: none`).
 2. Once `docker-build` finishes, open your repository's main page and look at the **Packages** section in the right-hand sidebar (or visit `https://github.com/<owner>?tab=packages`).
 3. You should see `demo-server` and/or `demo-platform` listed.
 
