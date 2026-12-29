@@ -21,4 +21,5 @@ Start with **[DEPLOYMENT.md](./DEPLOYMENT.md)**, which links to detailed step-by
 - **[GitHub Tokens & Secrets](./docs/github-tokens.md)** — How to generate Fine-Grained / Classic PATs and where to place them.
 - **[Container Registries (GHCR & Docker Hub)](./docs/github-registries.md)** — GHCR setup, package linking, Private vs. Public visibility, and Docker Hub setup.
 - **[Branch Protection & Release Modes](./docs/branch-protection-and-releases.md)** — Rulesets with release bypass, `in-place` vs. `git-flow` vs. `none`, and manual releases.
+- **[Development & Release Conventions](./docs/conventions.md)** — Branches, commits, pull requests, versioning, releases, and hotfixes.
 - **[Target Server Deployment & Notifications](./docs/target-deployment.md)** — Docker Compose, Kubernetes, rollbacks, and Slack/Discord webhooks.

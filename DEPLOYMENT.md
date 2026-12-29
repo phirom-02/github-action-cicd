@@ -9,6 +9,7 @@ This is the master setup and operations guide for this repository's CI/CD pipeli
 | **[GitHub Tokens & Secrets](./docs/github-tokens.md)** | Generate Fine-Grained / Classic PATs, choose exact scopes, place them in GitHub Repository Secrets, and rotate them safely. |
 | **[Container Registries (GHCR & Docker Hub)](./docs/github-registries.md)** | Enable & link GHCR packages, control Private vs. Public visibility, authenticate CI & servers, or switch to Docker Hub / private OCI registries. |
 | **[Branch Protection & Release Modes](./docs/branch-protection-and-releases.md)** | Configure Rulesets / Branch Protection bypass rules, choose `in-place` vs. `git-flow` vs. `none`, and trigger automatic or manual releases. |
+| **[Development & Release Conventions](./docs/conventions.md)** | Follow the team rules for branches, commits, pull requests, versioning, releases, and hotfixes. |
 | **[Target Server Deployment & Notifications](./docs/target-deployment.md)** | Deploy released containers via Docker Compose or Kubernetes, roll back versions, and configure Slack/Discord/Teams webhook alerts (`NOTIFY_WEBHOOK`). |
 
 ---
@@ -54,6 +55,7 @@ This repository runs **direct, self-contained GitHub Actions workflows** (no ext
     ├── github-tokens.md                 # Token generation & secret placement
     ├── github-registries.md             # GHCR, Docker Hub & OCI registry setup
     ├── branch-protection-and-releases.md# Rulesets, release modes & manual runs
+    ├── conventions.md                   # Branch, commit, versioning & release rules
     └── target-deployment.md             # Docker Compose, Kubernetes & webhooks
 ```
 
